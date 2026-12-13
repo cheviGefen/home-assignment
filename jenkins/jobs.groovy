@@ -6,22 +6,30 @@ final String BRANCH = 'main'
 // Read-only GitHub token stored in Jenkins credentials (the repository is private).
 final String GITHUB_CREDENTIALS_ID = 'github'
 
-pipelineJob('build-app') {
-    description('Tests the docker-lister Flask app, builds its image and pushes it to Docker Hub.')
+// One pipeline job per entry. Each reads jenkins/pipelines/<job name>.Jenkinsfile from this repo.
+final Map<String, String> PIPELINE_JOBS = [
+    'build-app'  : 'Tests the docker-lister Flask app, builds its image and pushes it to Docker Hub.',
+    'build-nginx': 'Builds the Nginx reverse-proxy image, checks its config and pushes it to Docker Hub.',
+]
 
-    definition {
-        cpsScm {
-            scm {
-                git {
-                    remote {
-                        url(REPO_URL)
-                        credentials(GITHUB_CREDENTIALS_ID)
+PIPELINE_JOBS.each { jobName, jobDescription ->
+    pipelineJob(jobName) {
+        description(jobDescription)
+
+        definition {
+            cpsScm {
+                scm {
+                    git {
+                        remote {
+                            url(REPO_URL)
+                            credentials(GITHUB_CREDENTIALS_ID)
+                        }
+                        branch(BRANCH)
                     }
-                    branch(BRANCH)
                 }
+                scriptPath("jenkins/pipelines/${jobName}.Jenkinsfile")
+                lightweight(true)
             }
-            scriptPath('jenkins/pipelines/build-app.Jenkinsfile')
-            lightweight(true)
         }
     }
 }
