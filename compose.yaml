@@ -1,0 +1,20 @@
+# Runs the app behind the Nginx reverse proxy on this machine, built from the local code.
+#   docker compose up -d --build
+#   curl.exe http://localhost:8000/request-info
+#   docker compose down
+# Compose puts both services on one network, where each is reachable by its service name.
+
+services:
+  app:
+    build: ./app
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - "0"  # group that owns docker.sock on Docker Desktop
+
+  nginx:
+    build: ./nginx
+    ports:
+      - "127.0.0.1:8000:80"  # this machine only
+    depends_on:
+      - app  # Nginx resolves "app" at startup, so the app container must exist first
