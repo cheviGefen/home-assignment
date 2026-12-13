@@ -1,0 +1,6 @@
+# Normalize line endings: everything in this repo runs on Linux (containers,
+# Jenkins agents, Kubernetes), so files must keep LF even when edited on Windows.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
