@@ -8,8 +8,9 @@ final String GITHUB_CREDENTIALS_ID = 'github'
 
 // One pipeline job per entry. Each reads jenkins/pipelines/<job name>.Jenkinsfile from this repo.
 final Map<String, String> PIPELINE_JOBS = [
-    'build-app'  : 'Tests the docker-lister Flask app, builds its image and pushes it to Docker Hub.',
-    'build-nginx': 'Builds the Nginx reverse-proxy image, checks its config and pushes it to Docker Hub.',
+    'build-app'       : 'Tests the docker-lister Flask app, builds its image and pushes it to Docker Hub.',
+    'build-nginx'     : 'Builds the Nginx reverse-proxy image, checks its config and pushes it to Docker Hub.',
+    'integration-test': 'Runs the app and Nginx images from Docker Hub together and verifies a request through the proxy.',
 ]
 
 PIPELINE_JOBS.each { jobName, jobDescription ->
