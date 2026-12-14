@@ -1,0 +1,69 @@
+# The worker: takes tasks off the RabbitMQ queue one at a time. Each task asks the app which containers are running.
+# A short shell loop around rabbitmqadmin, RabbitMQ's own command-line tool, so no image of ours is needed.
+# rabbitmqadmin reads the queue through RabbitMQ's HTTP API: fine for a demo, not for production.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+spec:
+  # No "replicas": KEDA sets the number of workers by the queue length (keda.yaml), down to zero.
+  selector:
+    matchLabels:
+      app: worker
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      containers:
+        - name: worker
+          # The RabbitMQ image, already on the node, used only for rabbitmqadmin: RabbitMQ itself does not start.
+          image: rabbitmq:4.4.1-management-alpine
+          # Nothing here needs root: run as the image's own rabbitmq user.
+          securityContext:
+            runAsUser: 100
+            runAsGroup: 101
+          env:
+            # rabbitmqadmin reads its settings from these variables: the password never appears in a command.
+            - name: RABBITMQADMIN_TARGET_HOST
+              value: rabbitmq
+            - name: RABBITMQADMIN_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-credentials
+                  key: username
+            - name: RABBITMQADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-credentials
+                  key: password
+            - name: RABBITMQADMIN_NON_INTERACTIVE_MODE
+              value: "true"
+          command:
+            - sh
+            - -c
+            - |
+              # Exit at once when Kubernetes stops the pod (scale down), instead of waiting to be killed.
+              trap 'echo "Stopping"; exit 0' TERM
+              while true; do
+                # Take one task: RabbitMQ removes it from the queue as it hands it out.
+                if ! task=$(rabbitmqadmin get messages --queue tasks --count 1); then
+                  echo "Cannot read the queue, retrying"; sleep 5
+                elif [ -n "$task" ]; then
+                  # The task: ask the app which containers are running.
+                  if containers=$(wget -q -O - http://docker-lister:5000/containers); then
+                    echo "Running containers: $(echo "$containers" | grep -o '"count":[0-9]*' | cut -d: -f2)"
+                  else
+                    echo "Task failed: the app did not answer"
+                  fi
+                  sleep 2  # processing time, so the queue empties slowly enough to watch KEDA scale
+                else
+                  sleep 1  # the queue is empty: ask again in a second
+                fi
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi

@@ -1,0 +1,4 @@
+# Helm values for metrics-server, which measures the pods' CPU for KEDA's cpu trigger.
+# The kubelets in a kind cluster use self-signed certificates, which metrics-server must accept.
+args:
+  - --kubelet-insecure-tls

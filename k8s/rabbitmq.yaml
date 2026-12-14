@@ -1,0 +1,76 @@
+# RabbitMQ: the queue. The load script adds tasks to it and the worker takes them.
+# Its user comes from the rabbitmq-credentials Secret, created by a command so no password is in the repository:
+#   kubectl create secret generic rabbitmq-credentials --from-literal=username=... --from-literal=password=...
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rabbitmq
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rabbitmq
+  template:
+    metadata:
+      labels:
+        app: rabbitmq
+    spec:
+      containers:
+        - name: rabbitmq
+          # The management tag adds the HTTP API, used by the worker and KEDA, and a web UI for the demo.
+          image: rabbitmq:4.4.1-management-alpine
+          ports:
+            - name: amqp
+              containerPort: 5672
+            - name: management
+              containerPort: 15672
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-credentials
+                  key: username
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-credentials
+                  key: password
+          # Started once its HTTP API can create the "tasks" queue; if the queue exists, nothing changes.
+          # Runs at every start, so a new pod, which keeps no data, gets the queue again.
+          startupProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - rabbitmqadmin -u "$RABBITMQ_DEFAULT_USER" -p "$RABBITMQ_DEFAULT_PASS" declare queue --name tasks
+            periodSeconds: 2
+            failureThreshold: 60  # gives RabbitMQ 2 minutes to start, then Kubernetes restarts it
+          # Ready once the port the Service uses accepts connections; until then the Service sends it no traffic.
+          readinessProbe:
+            tcpSocket:
+              port: management
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+---
+# The only way to reach RabbitMQ: its HTTP API and web UI, port 15672.
+#   Inside the cluster (worker, KEDA): http://rabbitmq:15672
+#   From this machine: http://localhost:15672, mapped by kind to nodePort 30672 (see kind-config.yaml)
+# Port 5672 (AMQP) gets no Service: nothing here uses it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq
+spec:
+  type: NodePort
+  selector:
+    app: rabbitmq
+  ports:
+    - name: management
+      port: 15672
+      nodePort: 30672

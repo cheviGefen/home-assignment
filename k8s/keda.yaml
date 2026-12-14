@@ -1,0 +1,65 @@
+# KEDA: the rules that decide how many pods run. Needs KEDA installed (Helm, see scripts/k8s-up.ps1).
+#
+# App: keep the average CPU of its pods at 50% of their request, from 1 to 3 pods.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: docker-lister
+spec:
+  scaleTargetRef:
+    name: docker-lister
+  minReplicaCount: 1  # a CPU trigger cannot scale to zero: a pod that does not exist uses no CPU
+  maxReplicaCount: 3
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 30  # Kubernetes waits 5 minutes by default before removing pods
+  triggers:
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: "50"
+---
+# Worker: one pod for every 10 tasks waiting in the "tasks" queue, from 0 to 5 pods.
+#
+# The RabbitMQ user KEDA reads the queue with: the same one the worker uses, from the rabbitmq-credentials Secret.
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: rabbitmq-credentials
+spec:
+  secretTargetRef:
+    - parameter: username
+      name: rabbitmq-credentials
+      key: username
+    - parameter: password
+      name: rabbitmq-credentials
+      key: password
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: worker
+spec:
+  scaleTargetRef:
+    name: worker
+  minReplicaCount: 0  # no tasks, no workers
+  maxReplicaCount: 5
+  pollingInterval: 60  # how often KEDA checks the queue to decide between 0 and 1 workers (default: 30 seconds)
+  cooldownPeriod: 30   # how long the queue must stay empty before going back to 0 (default: 5 minutes)
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 30  # Kubernetes waits 5 minutes by default before removing pods
+  triggers:
+    - type: rabbitmq
+      metadata:
+        protocol: http  # through the HTTP API, port 15672: the only port the rabbitmq Service has
+        host: http://rabbitmq.default.svc.cluster.local:15672  # full name: KEDA runs in another namespace, "keda"
+        queueName: tasks
+        mode: QueueLength
+        value: "10"  # tasks per worker
+      authenticationRef:
+        name: rabbitmq-credentials

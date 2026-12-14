@@ -1,0 +1,29 @@
+# Local Kubernetes cluster for the KEDA part of the assignment.
+#   kind create cluster --config k8s/kind-config.yaml
+#   kind delete cluster --name docker-lister
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: docker-lister
+nodes:
+  # kind's default: a single node, the control plane, which in a one-node cluster also runs the pods.
+  # It is listed only to give it a pinned image, port mappings and the Docker socket.
+  - role: control-plane
+    # The node image kind v0.33.0 was released with (Kubernetes 1.37.0), pinned by digest.
+    image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    # The Docker engine of this machine (Docker Desktop), passed into the node like `docker run -v`.
+    # The app mounts it from the node to list containers (app.yaml).
+    # Not under /var/run: in the node that links to /run, an in-memory filesystem kind mounts itself.
+    extraMounts:
+      - hostPath: /var/run/docker.sock
+        containerPath: /docker-desktop/docker.sock
+    # Ports of this machine that lead to NodePort Services in the cluster, on 127.0.0.1 only.
+    # kind sets them when it creates the cluster: changing them means creating it again.
+    extraPortMappings:
+      # RabbitMQ web UI: http://localhost:15672 (Service rabbitmq, see rabbitmq.yaml)
+      - containerPort: 30672
+        hostPort: 15672
+        listenAddress: 127.0.0.1
+      # The app: http://localhost:8090 (its Service comes with the app)
+      - containerPort: 30500
+        hostPort: 8090
+        listenAddress: 127.0.0.1

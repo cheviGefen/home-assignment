@@ -1,0 +1,70 @@
+# The docker-lister web app.
+# It lists the containers of this machine's Docker engine (Docker Desktop) through the Docker socket.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: docker-lister
+spec:
+  # No "replicas": KEDA sets the number of pods by CPU (keda.yaml), and a re-apply must not undo it.
+  selector:
+    matchLabels:
+      app: docker-lister
+  template:
+    metadata:
+      labels:
+        app: docker-lister
+    spec:
+      # The Docker socket belongs to group 0 (root). The app runs as user 10001, so it joins that group,
+      # like --group-add 0 in the integration-test job.
+      securityContext:
+        supplementalGroups: [0]
+      containers:
+        - name: docker-lister
+          # Pushed to Docker Hub by the build-app Jenkins job.
+          image: chevihome/docker-lister:1
+          ports:
+            - name: http
+              containerPort: 5000
+          volumeMounts:
+            - name: docker-socket
+              mountPath: /var/run/docker.sock
+          # /health does not depend on Docker, so neither probe restarts the app because Docker is missing.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            # KEDA's CPU target is a percentage of this request.
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+      volumes:
+        # The Docker socket kind passed into the node (kind-config.yaml).
+        # Full access to Docker, which means root access to its machine: see the security note in app/README.md.
+        - name: docker-socket
+          hostPath:
+            path: /docker-desktop/docker.sock
+            type: Socket
+---
+# The app from this machine: kind maps localhost:8090 to nodePort 30500 (see kind-config.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: docker-lister
+spec:
+  type: NodePort
+  selector:
+    app: docker-lister
+  ports:
+    - name: http
+      port: 5000
+      nodePort: 30500
