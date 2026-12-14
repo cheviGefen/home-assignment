@@ -106,7 +106,7 @@ Run them in this order: `integration-test` tests the images the other two pushed
 | Job | Stages | Afterwards |
 |---|---|---|
 | [`build-app`](jenkins/pipelines/build-app.Jenkinsfile) | **Test**: `ruff check`, `ruff format --check` and `pytest --cov`, in the same Python image the app runs on → **Build**: tags `:<build number>` and `:latest` → **Push** | Removes the test container and the local images, logs out of Docker Hub |
-| [`build-nginx`](jenkins/pipelines/build-nginx.Jenkinsfile) | **Build** → **Test**: `nginx -T` loads the config and must show `proxy_pass http://app:5000` → **Push** | Removes the local images, logs out |
+| [`build-nginx`](jenkins/pipelines/build-nginx.Jenkinsfile) | **Build** → **Test**: `nginx -T` loads the config and must show `proxy_pass http://app:5000` and the `X-Real-IP` and `X-Forwarded-For` headers → **Push** | Removes the local images, logs out |
 | [`integration-test`](jenkins/pipelines/integration-test.Jenkinsfile) | **Pull** both `:latest` images → **Run** them on a private network: the app with no published port, Nginx on `127.0.0.1:8081` → **Verify** | Removes the containers, the network and the images |
 
 `integration-test` passes only if all four checks pass:

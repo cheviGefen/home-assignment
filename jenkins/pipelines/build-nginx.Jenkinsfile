@@ -22,9 +22,15 @@ pipeline {
         stage('Test') {
             steps {
                 // Check the image that will be pushed: nginx -T validates the config and
-                // prints what was actually loaded, grep proves our proxy rule is part of it.
+                // prints what was actually loaded; grep proves our proxy rule and the
+                // client-address headers are part of it.
                 // Nginx refuses to start if the upstream "app" does not resolve, so map it to a dummy address.
-                sh 'docker run --rm --add-host app:127.0.0.1 "$IMAGE:$BUILD_NUMBER" nginx -T | grep "proxy_pass http://app:5000"'
+                sh '''
+                    docker run --rm --add-host app:127.0.0.1 "$IMAGE:$BUILD_NUMBER" nginx -T > nginx-loaded.conf
+                    grep "proxy_pass http://app:5000;" nginx-loaded.conf
+                    grep "proxy_set_header X-Real-IP *[$]remote_addr;" nginx-loaded.conf
+                    grep "proxy_set_header X-Forwarded-For *[$]proxy_add_x_forwarded_for;" nginx-loaded.conf
+                '''
             }
         }
 
