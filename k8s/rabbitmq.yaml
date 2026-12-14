@@ -1,11 +1,14 @@
 # RabbitMQ: the queue. The load script adds tasks to it and the worker takes them.
 # Its user comes from the rabbitmq-credentials Secret, created by a command so no password is in the repository:
 #   kubectl create secret generic rabbitmq-credentials --from-literal=username=... --from-literal=password=...
+# A StatefulSet, not a Deployment: its pod keeps the name rabbitmq-0 and its own disk across restarts.
+# RabbitMQ keeps its data under its node name, rabbit@<pod name>, so it needs both to find the queue again.
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: rabbitmq
 spec:
+  serviceName: rabbitmq-headless
   replicas: 1
   selector:
     matchLabels:
@@ -35,14 +38,19 @@ spec:
                 secretKeyRef:
                   name: rabbitmq-credentials
                   key: password
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/rabbitmq
           # Started once its HTTP API can create the "tasks" queue; if the queue exists, nothing changes.
-          # Runs at every start, so a new pod, which keeps no data, gets the queue again.
+          # A quorum queue keeps every task on disk, however it was published.
           startupProbe:
             exec:
               command:
                 - sh
                 - -c
-                - rabbitmqadmin -u "$RABBITMQ_DEFAULT_USER" -p "$RABBITMQ_DEFAULT_PASS" declare queue --name tasks
+                - >-
+                  rabbitmqadmin -u "$RABBITMQ_DEFAULT_USER" -p "$RABBITMQ_DEFAULT_PASS"
+                  declare queue --name tasks --type quorum
             periodSeconds: 2
             failureThreshold: 60  # gives RabbitMQ 2 minutes to start, then Kubernetes restarts it
           # Ready once the port the Service uses accepts connections; until then the Service sends it no traffic.
@@ -57,8 +65,27 @@ spec:
               memory: 256Mi
             limits:
               memory: 512Mi
+  # One disk for the pod, kept when the pod restarts; kind's local-path provisioner creates it.
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 1Gi
 ---
-# The only way to reach RabbitMQ: its HTTP API and web UI, port 15672.
+# The headless Service a StatefulSet needs: a DNS name for its pod, rabbitmq-0.rabbitmq-headless, and no ports.
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq-headless
+spec:
+  clusterIP: None
+  selector:
+    app: rabbitmq
+---
+# How to reach RabbitMQ: its HTTP API and web UI, port 15672.
 #   Inside the cluster (worker, KEDA): http://rabbitmq:15672
 #   From this machine: http://localhost:15672, mapped by kind to nodePort 30672 (see kind-config.yaml)
 # Port 5672 (AMQP) gets no Service: nothing here uses it.

@@ -32,7 +32,7 @@ if ($Tasks -gt 0) {
     # Inside the RabbitMQ pod, with the user and password it already has from the Secret.
     $publish = ('for i in $(seq {0}); do rabbitmqadmin -u $RABBITMQ_DEFAULT_USER -p $RABBITMQ_DEFAULT_PASS ' +
         'publish message --routing-key tasks --payload task-$i >/dev/null; done') -f $Tasks
-    Invoke-Native { kubectl exec deploy/rabbitmq -- sh -c $publish }
+    Invoke-Native { kubectl exec rabbitmq-0 -- sh -c $publish }
 }
 
 if ($Seconds -gt 0) {
@@ -52,7 +52,7 @@ try {
     do {
         Start-Sleep -Seconds 5  # the kubectl calls below add a few seconds more
         # RabbitMQ's HTTP API answers in about a second; rabbitmqctl starts a whole Erlang runtime and takes 7.
-        $answer = kubectl exec deploy/rabbitmq -- sh -c ('wget -q -O - http://$RABBITMQ_DEFAULT_USER:$RABBITMQ_DEFAULT_PASS@' +
+        $answer = kubectl exec rabbitmq-0 -- sh -c ('wget -q -O - http://$RABBITMQ_DEFAULT_USER:$RABBITMQ_DEFAULT_PASS@' +
             'localhost:15672/api/queues/%2F/tasks?columns=messages')
         # {"messages":12}; nothing when the read failed, shown as "?" and never taken for an empty queue.
         $queue = if ("$answer" -match '"messages":(\d+)') { [int]$Matches[1] } else { '?' }

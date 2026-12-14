@@ -178,7 +178,7 @@ From this machine only: the app at <http://localhost:8090/containers>, the Rabbi
 | File | Contents |
 |---|---|
 | [`k8s/kind-config.yaml`](k8s/kind-config.yaml) | One-node cluster: ports 8090 and 15672 on localhost, and this machine's Docker socket |
-| [`k8s/rabbitmq.yaml`](k8s/rabbitmq.yaml) | RabbitMQ with its web UI; creates the `tasks` queue at every start |
+| [`k8s/rabbitmq.yaml`](k8s/rabbitmq.yaml) | RabbitMQ with its web UI, as a StatefulSet with its own disk; creates the `tasks` queue, a quorum queue, if it is missing |
 | [`k8s/app.yaml`](k8s/app.yaml) | The app (`chevihome/docker-lister:1`), with the Docker socket mounted |
 | [`k8s/worker.yaml`](k8s/worker.yaml) | The worker |
 | [`k8s/keda.yaml`](k8s/keda.yaml) | The two KEDA rules (ScaledObjects), and the RabbitMQ user KEDA reads the queue with |
@@ -188,7 +188,7 @@ Known limits, fine for a local demo:
 
 - The app mounts the Docker socket, which gives full access to Docker on this machine (see [Security](#security)).
 - `rabbitmqadmin` reads the queue through the HTTP API, which RabbitMQ marks as suitable for development and tests only. A task leaves the queue as it is taken, so a worker stopped mid-task loses it; a production worker would use AMQP and acknowledge each task when done.
-- RabbitMQ keeps no data on disk: a restart loses the tasks waiting in the queue.
+- RabbitMQ runs as one node. Its tasks survive a pod restart, not `kind delete cluster`; production would run three nodes, for example with the RabbitMQ Cluster Operator.
 
 ## Design decisions
 

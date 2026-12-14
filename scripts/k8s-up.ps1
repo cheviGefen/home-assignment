@@ -56,7 +56,7 @@ Invoke-Native { helm upgrade --install keda kedacore/keda --version $KedaChartVe
 Write-Host '== RabbitMQ, app, worker and scaling rules' -ForegroundColor Cyan
 Invoke-Native { kubectl apply -f "$K8s/rabbitmq.yaml" -f "$K8s/app.yaml" -f "$K8s/worker.yaml" -f "$K8s/keda.yaml" }
 # Up to 5 minutes: a new cluster first downloads the images from Docker Hub.
-Invoke-Native { kubectl rollout status deployment/rabbitmq --timeout=300s }
+Invoke-Native { kubectl rollout status statefulset/rabbitmq --timeout=300s }
 Invoke-Native { kubectl rollout status deployment/docker-lister --timeout=300s }
 
 Write-Host '== Ready' -ForegroundColor Green
