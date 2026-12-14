@@ -3,7 +3,8 @@
 Puts load on the cluster, so KEDA scales the worker and the app up, then back down.
 
 .DESCRIPTION
-1. Adds tasks to the RabbitMQ queue: KEDA starts workers, one per 10 waiting tasks, up to 5.
+1. Sends tasks to the app (POST /tasks), which puts them on the RabbitMQ queue:
+   KEDA starts workers, one per 10 waiting tasks, up to 5.
 2. Sends requests to the app for a while, from a pod inside the cluster: its CPU rises and KEDA adds pods, up to 3.
 3. Every few seconds prints the queue length and the number of pods, until everything is back down.
 
@@ -17,6 +18,7 @@ param(
 )
 
 $LoadImage = 'busybox:1.38.0'
+$AppUrl = 'http://localhost:8090'  # the app from this machine, mapped by kind
 
 function Invoke-Native([scriptblock]$Command) {
     # Windows PowerShell does not stop when a program fails, so check its exit code.
@@ -28,11 +30,16 @@ function Invoke-Native([scriptblock]$Command) {
 function Get-Count([string]$Text) { if ($Text) { [int]$Text } else { 0 } }
 
 if ($Tasks -gt 0) {
-    Write-Host "== Adding $Tasks tasks to the queue" -ForegroundColor Cyan
-    # Inside the RabbitMQ pod, with the user and password it already has from the Secret.
-    $publish = ('for i in $(seq {0}); do rabbitmqadmin -u $RABBITMQ_DEFAULT_USER -p $RABBITMQ_DEFAULT_PASS ' +
-        'publish message --routing-key tasks --payload task-$i >/dev/null; done') -f $Tasks
-    Invoke-Native { kubectl exec rabbitmq-0 -- sh -c $publish }
+    Write-Host "== Sending $Tasks tasks to the app, which puts them on the queue" -ForegroundColor Cyan
+    # As a client of the app would: each answer is 202 once RabbitMQ has stored the task.
+    foreach ($i in 1..$Tasks) {
+        try {
+            Invoke-RestMethod -Method Post -Uri "$AppUrl/tasks" | Out-Null
+        } catch {
+            # Stop at the first task that was not queued, with the app's own error message.
+            throw "Task $i of $Tasks was not queued: $_"
+        }
+    }
 }
 
 if ($Seconds -gt 0) {

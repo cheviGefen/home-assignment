@@ -25,6 +25,20 @@ spec:
           ports:
             - name: http
               containerPort: 5000
+          # Where POST /tasks puts tasks: RabbitMQ's AMQP Service, as the user from the Secret.
+          env:
+            - name: RABBITMQ_HOST
+              value: rabbitmq-amqp
+            - name: RABBITMQ_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-credentials
+                  key: username
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-credentials
+                  key: password
           volumeMounts:
             - name: docker-socket
               mountPath: /var/run/docker.sock

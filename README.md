@@ -27,7 +27,7 @@ A small Flask app that lists the containers running on its Docker engine, taken 
 
 | # | The assignment asks for | Where | Proven by |
 |---|---|---|---|
-| 1 | A pipeline that pulls the code from GitHub, builds a Flask app that lists the running containers and pushes it to Docker Hub | [`app/`](app/), [`build-app`](jenkins/pipelines/build-app.Jenkinsfile) | Lint and 17 unit tests (100% coverage) before the build; the image [`chevihome/docker-lister`](https://hub.docker.com/r/chevihome/docker-lister) |
+| 1 | A pipeline that pulls the code from GitHub, builds a Flask app that lists the running containers and pushes it to Docker Hub | [`app/`](app/), [`build-app`](jenkins/pipelines/build-app.Jenkinsfile) | Lint and 28 unit tests (100% coverage) before the build; the image [`chevihome/docker-lister`](https://hub.docker.com/r/chevihome/docker-lister) |
 | 2 | A job that turns the default Nginx image into a reverse proxy to the app, injecting the client's IP header, and pushes it | [`nginx/`](nginx/), [`build-nginx`](jenkins/pipelines/build-nginx.Jenkinsfile) | `nginx -T` validates the config and shows the proxy rule; the image [`chevihome/nginx-proxy`](https://hub.docker.com/r/chevihome/nginx-proxy) |
 | 3 | A job that runs both containers, exposes Nginx on this machine only, sends a request and succeeds | [`integration-test`](jenkins/pipelines/integration-test.Jenkinsfile) | Four checks, [listed below](#the-pipelines) |
 | 4 | A Kubernetes cluster with the app, a third-party queue and KEDA scaling both up and down | [`k8s/`](k8s/), [`scripts/`](scripts/) | [`k8s-load.ps1`](scripts/k8s-load.ps1): the worker goes 0 → 5 → 0 pods, the app 1 → 3 → 1 |
@@ -49,13 +49,14 @@ flowchart LR
     IT --> N[Nginx<br>127.0.0.1:8081] -->|X-Real-IP<br>X-Forwarded-For| A[App] --> D[Docker engine]
 ```
 
-**Part 4:** a local kind cluster, where KEDA sets the number of pods of the app and of a queue worker.
+**Part 4:** a local kind cluster, where the app puts tasks on a RabbitMQ queue for a worker, and KEDA sets the number of pods of both.
 
 ```mermaid
 flowchart LR
-    L[k8s-load.ps1] -->|100 tasks| Q[(RabbitMQ<br>queue: tasks)]
+    L[k8s-load.ps1] -->|POST /tasks<br>100 tasks| APP[app<br>1 – 3 pods]
+    APP -->|AMQP| Q[(RabbitMQ<br>queue: tasks)]
     Q --> W[worker<br>0 – 5 pods]
-    W -->|GET /containers| APP[app<br>1 – 3 pods]
+    W -->|GET /containers| APP
     L -->|GET /request-info<br>for 60 seconds| APP
     APP --> D[Docker engine]
     K{{KEDA}} -.->|queue length| W
@@ -123,6 +124,7 @@ Run them in this order: `integration-test` tests the images the other two pushed
 | `/`, `/containers` | The running containers: `{"count": n, "containers": [{id, name, image, status}]}` |
 | `/request-info` | The client address as the app sees it, with `X-Real-IP` and `X-Forwarded-For` |
 | `/health` | `{"status": "ok"}`, without asking Docker |
+| `POST /tasks` | Puts a task on the RabbitMQ queue for the worker: 202 with its id once RabbitMQ has stored it, 503 where there is no queue (Compose, `integration-test`) |
 
 The [proxy](nginx/default.conf) replaces the default server of `nginx:1.30.9-alpine`. It forwards every request to `http://app:5000` and tells the app who the client is, since otherwise every request reaches the app from Nginx's own address:
 
@@ -143,18 +145,20 @@ More on the app, its design and tests: [`app/README.md`](app/README.md).
 
 ## Part 4: Kubernetes and KEDA
 
-A local [kind](https://kind.sigs.k8s.io) cluster runs the app, RabbitMQ and a worker. KEDA decides how many pods the app and the worker run:
+A local [kind](https://kind.sigs.k8s.io) cluster runs the app, RabbitMQ and a worker. The app puts tasks on a RabbitMQ queue and the worker takes them off it; KEDA decides how many pods each of them runs:
 
 | Deployment | Scaled by KEDA on | Pods |
 |---|---|---|
 | `worker` | Tasks waiting in the queue: one pod per 10 tasks, checked every 60 seconds | 0 – 5 |
 | `docker-lister` (the app) | CPU: 50% of its request on average, measured by metrics-server | 1 – 3 |
 
-RabbitMQ is the third-party queue; it is not scaled. The worker is a short shell loop around `rabbitmqadmin`, RabbitMQ's own command-line tool, so it needs no image of its own: each task asks the app which containers are running.
+RabbitMQ is the third-party queue. The app publishes each task over AMQP and answers 202 once RabbitMQ has stored it. The worker is a short shell loop around `rabbitmqadmin`, RabbitMQ's own command-line tool, so it needs no image of its own: each task asks the app which containers are running.
+
+The assignment asks for KEDA on "both containers": here, the app and the worker. RabbitMQ itself is not scaled, since more RabbitMQ pods without a RabbitMQ cluster would be separate brokers, each with a queue of its own.
 
 ```powershell
 .\scripts\k8s-up.ps1        # cluster, Secret, metrics-server and KEDA (Helm), manifests
-.\scripts\k8s-load.ps1      # tasks for the worker, requests for the app; prints the pods until they are back down
+.\scripts\k8s-load.ps1      # tasks through POST /tasks, requests for the app; prints the pods until they are back down
 kind delete cluster --name docker-lister
 ```
 
@@ -178,8 +182,8 @@ From this machine only: the app at <http://localhost:8090/containers>, the Rabbi
 | File | Contents |
 |---|---|
 | [`k8s/kind-config.yaml`](k8s/kind-config.yaml) | One-node cluster: ports 8090 and 15672 on localhost, and this machine's Docker socket |
-| [`k8s/rabbitmq.yaml`](k8s/rabbitmq.yaml) | RabbitMQ with its web UI, as a StatefulSet with its own disk; creates the `tasks` queue, a quorum queue, if it is missing |
-| [`k8s/app.yaml`](k8s/app.yaml) | The app (`chevihome/docker-lister:1`), with the Docker socket mounted |
+| [`k8s/rabbitmq.yaml`](k8s/rabbitmq.yaml) | RabbitMQ with its web UI, as a StatefulSet with its own disk; creates the `tasks` queue, a quorum queue, if it is missing; AMQP for the app, inside the cluster only |
+| [`k8s/app.yaml`](k8s/app.yaml) | The app (`chevihome/docker-lister:N`), with the Docker socket mounted, and RabbitMQ's address and user for `POST /tasks` |
 | [`k8s/worker.yaml`](k8s/worker.yaml) | The worker |
 | [`k8s/keda.yaml`](k8s/keda.yaml) | The two KEDA rules (ScaledObjects), and the RabbitMQ user KEDA reads the queue with |
 | [`k8s/helm/`](k8s/helm/) | Helm values for metrics-server |
@@ -189,6 +193,7 @@ Known limits, fine for a local demo:
 - The app mounts the Docker socket, which gives full access to Docker on this machine (see [Security](#security)).
 - `rabbitmqadmin` reads the queue through the HTTP API, which RabbitMQ marks as suitable for development and tests only. A task leaves the queue as it is taken, so a worker stopped mid-task loses it; a production worker would use AMQP and acknowledge each task when done.
 - RabbitMQ runs as one node. Its tasks survive a pod restart, not `kind delete cluster`; production would run three nodes, for example with the RabbitMQ Cluster Operator.
+- The app opens a short AMQP connection for every task: simple and safe with gunicorn's threads, but a busy app would keep one connection per process.
 
 ## Design decisions
 
@@ -198,14 +203,15 @@ Known limits, fine for a local demo:
 - **Nothing is left behind.** Each pipeline removes its containers, networks, images and Docker Hub login in a `post { always }` block, pass or fail.
 - **Jenkins uses this machine's Docker engine** through the socket rather than Docker-in-Docker: simpler and faster, at the cost covered under [Security](#security). Because that engine cannot see the Jenkins workspace, `build-app` copies the code into its test container.
 - **Every version is pinned**: images by tag (the kind node by digest), Python packages, Helm charts and pre-commit hooks, so a rebuild gives the same result.
-- **The app fails clearly.** If Docker cannot be reached, `/containers` returns HTTP 503 with a JSON error, never a stack trace; `/health` does not depend on Docker, so Kubernetes does not restart the app because of it.
+- **The app fails clearly.** If Docker or RabbitMQ cannot be reached, `/containers` or `/tasks` returns HTTP 503 with a JSON error, never a stack trace; `/health` depends on neither, so Kubernetes does not restart the app because of them.
+- **A task is never lost on its way in.** `POST /tasks` answers 202 only once RabbitMQ confirms it stored the task (publisher confirms, a persistent message, `mandatory` so a task with no queue is an error, not dropped). The app connects only when a task arrives, so it also runs where there is no RabbitMQ, as in Compose and `integration-test`.
 - **Two kinds of scaling.** The app scales on CPU, which Kubernetes could do alone; the worker shows what only KEDA adds: scaling on queue length, down to zero pods.
 
 ## Security
 
 - **No secrets in the repository.** The Docker Hub and GitHub tokens exist only as Jenkins credentials; the RabbitMQ password is created at random into a Kubernetes Secret. Pipelines log in with `--password-stdin` and log out when done.
 - **Least privilege.** The Docker Hub token can read and write but not delete; the GitHub token is fine-grained and read-only.
-- **This machine only.** Nginx in `integration-test` (127.0.0.1:8081, checked by the pipeline), Compose (8000), Jenkins (8080) and the cluster (8090, 15672) listen on 127.0.0.1, not on the network.
+- **This machine only.** Nginx in `integration-test` (127.0.0.1:8081, checked by the pipeline), Compose (8000), Jenkins (8080) and the cluster (8090, 15672) listen on 127.0.0.1, not on the network. RabbitMQ's AMQP port has no address outside the cluster.
 - **No root in the app.** It runs as user 10001 and gets the Docker socket through its group.
 - **The Docker socket is root access** to the machine that runs it, for Jenkins and for the app alike. That is acceptable on a local demo machine; in production the app would sit behind a read-only Docker API proxy such as [`tecnativa/docker-socket-proxy`](https://github.com/Tecnativa/docker-socket-proxy), and builds would run on dedicated agents.
 
