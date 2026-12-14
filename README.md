@@ -183,7 +183,7 @@ From this machine only: the app at <http://localhost:8090/containers>, the Rabbi
 |---|---|
 | [`k8s/kind-config.yaml`](k8s/kind-config.yaml) | One-node cluster: ports 8090 and 15672 on localhost, and this machine's Docker socket |
 | [`k8s/rabbitmq.yaml`](k8s/rabbitmq.yaml) | RabbitMQ with its web UI, as a StatefulSet with its own disk; creates the `tasks` queue, a quorum queue, if it is missing; AMQP for the app, inside the cluster only |
-| [`k8s/app.yaml`](k8s/app.yaml) | The app (`chevihome/docker-lister:N`), with the Docker socket mounted, and RabbitMQ's address and user for `POST /tasks` |
+| [`k8s/app.yaml`](k8s/app.yaml) | The app (`chevihome/docker-lister:4`), with the Docker socket mounted, and RabbitMQ's address and user for `POST /tasks` |
 | [`k8s/worker.yaml`](k8s/worker.yaml) | The worker |
 | [`k8s/keda.yaml`](k8s/keda.yaml) | The two KEDA rules (ScaledObjects), and the RabbitMQ user KEDA reads the queue with |
 | [`k8s/helm/`](k8s/helm/) | Helm values for metrics-server |

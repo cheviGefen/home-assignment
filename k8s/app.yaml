@@ -21,7 +21,7 @@ spec:
       containers:
         - name: docker-lister
           # Pushed to Docker Hub by the build-app Jenkins job.
-          image: chevihome/docker-lister:1
+          image: chevihome/docker-lister:4
           ports:
             - name: http
               containerPort: 5000
