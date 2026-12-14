@@ -82,3 +82,41 @@ def test_unexpected_error_returns_json_500_without_details(client, fake_docker):
     assert response.status_code == 500
     assert response.get_json()["error"] == "internal_error"
     assert "secret" not in response.get_data(as_text=True)
+
+
+def test_create_task_queues_it_and_returns_202(client, fake_queue):
+    response = client.post("/tasks")
+
+    assert response.status_code == 202
+    body = response.get_json()
+    assert body["status"] == "queued"
+    assert fake_queue.published == [body["task_id"]]
+
+
+def test_each_task_gets_its_own_id(client, fake_queue):
+    client.post("/tasks")
+    client.post("/tasks")
+
+    assert len(set(fake_queue.published)) == 2
+
+
+def test_queue_unavailable_returns_503_json(client, fake_queue):
+    fake_queue.available = False
+
+    response = client.post("/tasks")
+
+    assert response.status_code == 503
+    assert response.get_json()["error"] == "queue_unavailable"
+
+
+def test_tasks_accepts_only_post(client):
+    response = client.get("/tasks")
+
+    assert response.status_code == 405
+    assert response.get_json()["error"] == "method_not_allowed"
+
+
+def test_health_does_not_depend_on_the_queue(client, fake_queue):
+    fake_queue.available = False
+
+    assert client.get("/health").status_code == 200

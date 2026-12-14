@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+import uuid
+
 from flask import Blueprint, Response, current_app, jsonify, request
 
 from .docker_service import ContainerLister
+from .task_queue import TaskPublisher
 
 bp = Blueprint("api", __name__)
 
 
 def _container_lister() -> ContainerLister:
     return current_app.extensions["docker_service"]
+
+
+def _task_publisher() -> TaskPublisher:
+    return current_app.extensions["task_queue"]
 
 
 @bp.get("/health")
@@ -39,3 +46,14 @@ def request_info() -> Response:
         x_real_ip=request.headers.get("X-Real-IP"),
         x_forwarded_for=request.headers.get("X-Forwarded-For"),
     )
+
+
+@bp.post("/tasks")
+def create_task() -> tuple[Response, int]:
+    """Put one task on the queue for the worker, without waiting for it to be done.
+
+    202 Accepted: RabbitMQ has stored the task; the worker will do it later.
+    """
+    task_id = uuid.uuid4().hex
+    _task_publisher().publish(task_id)
+    return jsonify(status="queued", task_id=task_id), 202

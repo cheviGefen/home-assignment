@@ -8,6 +8,7 @@ from flask import Flask, Response, jsonify
 from werkzeug.exceptions import HTTPException
 
 from .docker_service import DockerUnavailableError
+from .task_queue import TaskQueueUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +21,10 @@ def register_error_handlers(app: Flask) -> None:
     @app.errorhandler(DockerUnavailableError)
     def docker_unavailable(exc: DockerUnavailableError) -> tuple[Response, int]:
         return _error(503, "docker_unavailable", str(exc))
+
+    @app.errorhandler(TaskQueueUnavailableError)
+    def queue_unavailable(exc: TaskQueueUnavailableError) -> tuple[Response, int]:
+        return _error(503, "queue_unavailable", str(exc))
 
     @app.errorhandler(HTTPException)
     def http_error(exc: HTTPException) -> tuple[Response, int]:
