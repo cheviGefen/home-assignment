@@ -26,7 +26,7 @@ Kubernetes: app + RabbitMQ + KEDA (event-driven scale up / down)
 - [x] Flask app, tests, Dockerfile
 - [x] Job DSL seed + `build-app` pipeline
 - [x] Nginx image + `build-nginx` pipeline
-- [ ] `integration-test` pipeline
+- [x] `integration-test` pipeline
 - [ ] Kubernetes + RabbitMQ + KEDA
 - [ ] Final documentation and demo script
 
