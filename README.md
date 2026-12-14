@@ -211,7 +211,7 @@ Known limits, fine for a local demo:
 
 ## Code quality
 
-Every commit runs through [pre-commit](https://pre-commit.com): ruff (Python lint and format), hadolint (Dockerfiles), yamllint and basic hygiene checks (no private keys, no large files, LF line endings).
+The repository is checked with [pre-commit](https://pre-commit.com): ruff (Python lint and format), hadolint (Dockerfiles), yamllint and basic hygiene checks (no private keys, no large files, LF line endings). All hooks pass on the whole repository.
 
 ```bash
 pip install pre-commit
